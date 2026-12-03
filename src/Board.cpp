@@ -5,7 +5,9 @@
 #include "Pawn.h"
 #include "Queen.h"
 #include "Rook.h"
+#include <cctype>
 #include <iostream>
+#include <utility>
 
 namespace {
 
@@ -18,6 +20,60 @@ void setupBackRank(std::array<std::shared_ptr<Piece>, 8>& rank, Color color) {
     rank[5] = std::make_shared<Bishop>(color);
     rank[6] = std::make_shared<Knight>(color);
     rank[7] = std::make_shared<Rook>(color);
+}
+
+Color enemyOf(Color color) {
+    return (color == Color::White) ? Color::Black : Color::White;
+}
+
+bool matchesAttacker(const std::shared_ptr<Piece>& piece,
+                     Color attackerColor,
+                     char symA,
+                     char symB = '\0') {
+    if (!piece || piece->getColor() != attackerColor) {
+        return false;
+    }
+    const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(piece->getSymbol())));
+    return lower == symA || (symB != '\0' && lower == symB);
+}
+
+bool isAttackedByStep(const Board& board,
+                      int row,
+                      int col,
+                      const std::vector<std::pair<int, int>>& offsets,
+                      Color attackerColor,
+                      char sym) {
+    for (const auto& [dr, dc] : offsets) {
+        const auto target = board.getPiece(row + dr, col + dc);
+        if (matchesAttacker(target, attackerColor, sym)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isAttackedAlongRays(const Board& board,
+                         int row,
+                         int col,
+                         const std::vector<std::pair<int, int>>& directions,
+                         Color attackerColor,
+                         char sliderSym) {
+    for (const auto& [dr, dc] : directions) {
+        int nr = row + dr;
+        int nc = col + dc;
+        while (board.isInside(nr, nc)) {
+            const auto target = board.getPiece(nr, nc);
+            if (target) {
+                if (matchesAttacker(target, attackerColor, sliderSym, 'q')) {
+                    return true;
+                }
+                break;
+            }
+            nr += dr;
+            nc += dc;
+        }
+    }
+    return false;
 }
 
 }
@@ -49,6 +105,137 @@ bool Board::isInside(int row, int col) const {
 
 bool Board::isEmpty(int row, int col) const {
     return isInside(row, col) && squares[row][col] == nullptr;
+}
+
+bool Board::isSquareAttacked(int row, int col, Color attackerColor) const {
+    const int pawnSourceRow = (attackerColor == Color::White) ? row + 1 : row - 1;
+    for (int dc : {-1, 1}) {
+        if (matchesAttacker(getPiece(pawnSourceRow, col + dc), attackerColor, 'p')) {
+            return true;
+        }
+    }
+
+    static const std::vector<std::pair<int, int>> knightOffsets = {
+        {2, 1}, {2, -1}, {-2, 1}, {-2, -1},
+        {1, 2}, {1, -2}, {-1, 2}, {-1, -2}
+    };
+    if (isAttackedByStep(*this, row, col, knightOffsets, attackerColor, 'n')) {
+        return true;
+    }
+
+    static const std::vector<std::pair<int, int>> kingOffsets = {
+        {-1, -1}, {-1, 0}, {-1, 1},
+        {0, -1},           {0, 1},
+        {1, -1},  {1, 0},  {1, 1}
+    };
+    if (isAttackedByStep(*this, row, col, kingOffsets, attackerColor, 'k')) {
+        return true;
+    }
+
+    static const std::vector<std::pair<int, int>> orthogonalDirs = {
+        {1, 0}, {-1, 0}, {0, 1}, {0, -1}
+    };
+    if (isAttackedAlongRays(*this, row, col, orthogonalDirs, attackerColor, 'r')) {
+        return true;
+    }
+
+    static const std::vector<std::pair<int, int>> diagonalDirs = {
+        {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+    };
+    return isAttackedAlongRays(*this, row, col, diagonalDirs, attackerColor, 'b');
+}
+
+bool Board::isInCheck(Color color) const {
+    const char kingSym = (color == Color::White) ? 'K' : 'k';
+    for (int r = 0; r < 8; ++r) {
+        for (int c = 0; c < 8; ++c) {
+            if (squares[r][c] && squares[r][c]->getSymbol() == kingSym) {
+                return isSquareAttacked(r, c, enemyOf(color));
+            }
+        }
+    }
+    return false;
+}
+
+void Board::makeMove(const Move& move) {
+    if (!isInside(move.fromRow, move.fromCol) || !isInside(move.toRow, move.toCol)) {
+        return;
+    }
+    auto movingPiece = squares[move.fromRow][move.fromCol];
+    if (!movingPiece) {
+        return;
+    }
+
+    UndoState state;
+    state.move = move;
+    state.capturedPiece = squares[move.toRow][move.toCol];
+    state.movedPiecePriorHasMoved = false;
+
+    if (auto* king = dynamic_cast<King*>(movingPiece.get())) {
+        state.movedPiecePriorHasMoved = king->getHasMoved();
+        king->setHasMoved(true);
+    } else if (auto* rook = dynamic_cast<Rook*>(movingPiece.get())) {
+        state.movedPiecePriorHasMoved = rook->getHasMoved();
+        rook->setHasMoved(true);
+    }
+
+    history.push_back(std::move(state));
+    squares[move.toRow][move.toCol] = std::move(squares[move.fromRow][move.fromCol]);
+    squares[move.fromRow][move.fromCol] = nullptr;
+}
+
+void Board::unmakeMove() {
+    if (history.empty()) {
+        return;
+    }
+
+    const UndoState state = std::move(history.back());
+    history.pop_back();
+
+    auto movedPiece = std::move(squares[state.move.toRow][state.move.toCol]);
+    squares[state.move.fromRow][state.move.fromCol] = movedPiece;
+    squares[state.move.toRow][state.move.toCol] = state.capturedPiece;
+
+    if (auto* king = dynamic_cast<King*>(movedPiece.get())) {
+        king->setHasMoved(state.movedPiecePriorHasMoved);
+    } else if (auto* rook = dynamic_cast<Rook*>(movedPiece.get())) {
+        rook->setHasMoved(state.movedPiecePriorHasMoved);
+    }
+}
+
+std::vector<Move> Board::getLegalMoves(Color color) {
+    std::vector<Move> legalMoves;
+    for (int r = 0; r < 8; ++r) {
+        for (int c = 0; c < 8; ++c) {
+            const auto piece = squares[r][c];
+            if (!piece || piece->getColor() != color) {
+                continue;
+            }
+            for (const auto& move : getLegalMovesFrom(r, c)) {
+                legalMoves.push_back(move);
+            }
+        }
+    }
+    return legalMoves;
+}
+
+std::vector<Move> Board::getLegalMovesFrom(int row, int col) {
+    std::vector<Move> legalMoves;
+    const auto piece = getPiece(row, col);
+    if (!piece) {
+        return legalMoves;
+    }
+
+    const Color color = piece->getColor();
+    for (const auto& move : piece->getPseudoLegalMoves(*this, row, col)) {
+        makeMove(move);
+        const bool safe = !isInCheck(color);
+        unmakeMove();
+        if (safe) {
+            legalMoves.push_back(move);
+        }
+    }
+    return legalMoves;
 }
 
 void Board::printBoard() const {

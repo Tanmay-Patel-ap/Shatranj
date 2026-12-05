@@ -38,25 +38,26 @@ bool matchesAttacker(const std::shared_ptr<Piece>& piece,
     return lower == symA || (symB != '\0' && lower == symB);
 }
 
+template <std::size_t N>
 bool isAttackedByStep(const Board& board,
                       int row,
                       int col,
-                      const std::vector<std::pair<int, int>>& offsets,
+                      const std::array<GridOffset, N>& offsets,
                       Color attackerColor,
                       char sym) {
     for (const auto& [dr, dc] : offsets) {
-        const auto target = board.getPiece(row + dr, col + dc);
-        if (matchesAttacker(target, attackerColor, sym)) {
+        if (matchesAttacker(board.getPiece(row + dr, col + dc), attackerColor, sym)) {
             return true;
         }
     }
     return false;
 }
 
+template <std::size_t N>
 bool isAttackedAlongRays(const Board& board,
                          int row,
                          int col,
-                         const std::vector<std::pair<int, int>>& directions,
+                         const std::array<GridOffset, N>& directions,
                          Color attackerColor,
                          char sliderSym) {
     for (const auto& [dr, dc] : directions) {
@@ -92,11 +93,11 @@ struct MaterialCount {
     int minors = 0;
 };
 
-MaterialCount countMaterial(const Board& board, Color color) {
+MaterialCount countMaterial(const std::array<std::array<std::shared_ptr<Piece>, 8>, 8>& squares, Color color) {
     MaterialCount count;
     for (int r = 0; r < 8; ++r) {
         for (int c = 0; c < 8; ++c) {
-            const auto piece = board.getPiece(r, c);
+            const auto& piece = squares[r][c];
             if (!piece || piece->getColor() != color) {
                 continue;
             }
@@ -113,8 +114,16 @@ MaterialCount countMaterial(const Board& board, Color color) {
 
 }
 
-Board::Board() : enPassantRow(-1), enPassantCol(-1) {
-    clear();
+Board::Board()
+    : enPassantRow(-1),
+      enPassantCol(-1),
+      whiteKingRow(7),
+      whiteKingCol(4),
+      blackKingRow(0),
+      blackKingCol(4) {
+    for (auto& row : squares) {
+        row.fill(nullptr);
+    }
 
     setupBackRank(squares[0], Color::Black);
     setupBackRank(squares[7], Color::White);
@@ -125,13 +134,14 @@ Board::Board() : enPassantRow(-1), enPassantCol(-1) {
     }
 }
 
-void Board::clear() {
-    for (auto& row : squares) {
-        row.fill(nullptr);
+void Board::setKingSquare(Color color, int row, int col) {
+    if (color == Color::White) {
+        whiteKingRow = row;
+        whiteKingCol = col;
+    } else {
+        blackKingRow = row;
+        blackKingCol = col;
     }
-    history.clear();
-    enPassantRow = -1;
-    enPassantCol = -1;
 }
 
 std::shared_ptr<Piece> Board::getPiece(int row, int col) const {
@@ -139,13 +149,6 @@ std::shared_ptr<Piece> Board::getPiece(int row, int col) const {
         return nullptr;
     }
     return squares[row][col];
-}
-
-void Board::setPiece(int row, int col, std::shared_ptr<Piece> piece) {
-    if (!isInside(row, col)) {
-        return;
-    }
-    squares[row][col] = std::move(piece);
 }
 
 bool Board::isInside(int row, int col) const {
@@ -164,46 +167,40 @@ bool Board::isSquareAttacked(int row, int col, Color attackerColor) const {
         }
     }
 
-    static const std::vector<std::pair<int, int>> knightOffsets = {
+    static constexpr std::array<GridOffset, 8> knightOffsets = {{
         {2, 1}, {2, -1}, {-2, 1}, {-2, -1},
         {1, 2}, {1, -2}, {-1, 2}, {-1, -2}
-    };
+    }};
     if (isAttackedByStep(*this, row, col, knightOffsets, attackerColor, 'n')) {
         return true;
     }
 
-    static const std::vector<std::pair<int, int>> kingOffsets = {
+    static constexpr std::array<GridOffset, 8> kingOffsets = {{
         {-1, -1}, {-1, 0}, {-1, 1},
         {0, -1},           {0, 1},
         {1, -1},  {1, 0},  {1, 1}
-    };
+    }};
     if (isAttackedByStep(*this, row, col, kingOffsets, attackerColor, 'k')) {
         return true;
     }
 
-    static const std::vector<std::pair<int, int>> orthogonalDirs = {
+    static constexpr std::array<GridOffset, 4> orthogonalDirs = {{
         {1, 0}, {-1, 0}, {0, 1}, {0, -1}
-    };
+    }};
     if (isAttackedAlongRays(*this, row, col, orthogonalDirs, attackerColor, 'r')) {
         return true;
     }
 
-    static const std::vector<std::pair<int, int>> diagonalDirs = {
+    static constexpr std::array<GridOffset, 4> diagonalDirs = {{
         {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
-    };
+    }};
     return isAttackedAlongRays(*this, row, col, diagonalDirs, attackerColor, 'b');
 }
 
 bool Board::isInCheck(Color color) const {
-    const char kingSym = (color == Color::White) ? 'K' : 'k';
-    for (int r = 0; r < 8; ++r) {
-        for (int c = 0; c < 8; ++c) {
-            if (squares[r][c] && squares[r][c]->getSymbol() == kingSym) {
-                return isSquareAttacked(r, c, enemyOf(color));
-            }
-        }
-    }
-    return false;
+    const int kRow = (color == Color::White) ? whiteKingRow : blackKingRow;
+    const int kCol = (color == Color::White) ? whiteKingCol : blackKingCol;
+    return isInside(kRow, kCol) && isSquareAttacked(kRow, kCol, enemyOf(color));
 }
 
 void Board::makeMove(const Move& move) {
@@ -229,25 +226,29 @@ void Board::makeMove(const Move& move) {
     enPassantRow = -1;
     enPassantCol = -1;
 
-    if (auto* king = dynamic_cast<King*>(movingPiece.get())) {
+    const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(movingPiece->getSymbol())));
+    if (lower == 'k') {
+        auto* king = static_cast<King*>(movingPiece.get());
         state.movedPiecePriorHasMoved = king->getHasMoved();
         king->setHasMoved(true);
+        setKingSquare(movingPiece->getColor(), move.toRow, move.toCol);
 
         if (std::abs(move.toCol - move.fromCol) == 2) {
             state.wasCastle = true;
             const int rookFromCol = (move.toCol == 6) ? 7 : 0;
             const int rookToCol = (move.toCol == 6) ? 5 : 3;
-            auto rookPiece = squares[move.fromRow][rookFromCol];
-            if (auto* rook = dynamic_cast<Rook*>(rookPiece.get())) {
-                rook->setHasMoved(true);
+            auto& rookPiece = squares[move.fromRow][rookFromCol];
+            if (rookPiece && std::tolower(static_cast<unsigned char>(rookPiece->getSymbol())) == 'r') {
+                static_cast<Rook*>(rookPiece.get())->setHasMoved(true);
             }
-            squares[move.fromRow][rookToCol] = std::move(squares[move.fromRow][rookFromCol]);
-            squares[move.fromRow][rookFromCol] = nullptr;
+            squares[move.fromRow][rookToCol] = std::move(rookPiece);
+            rookPiece = nullptr;
         }
-    } else if (auto* rook = dynamic_cast<Rook*>(movingPiece.get())) {
+    } else if (lower == 'r') {
+        auto* rook = static_cast<Rook*>(movingPiece.get());
         state.movedPiecePriorHasMoved = rook->getHasMoved();
         rook->setHasMoved(true);
-    } else if (dynamic_cast<Pawn*>(movingPiece.get())) {
+    } else if (lower == 'p') {
         if (std::abs(move.toRow - move.fromRow) == 2) {
             enPassantRow = (move.fromRow + move.toRow) / 2;
             enPassantCol = move.fromCol;
@@ -262,7 +263,7 @@ void Board::makeMove(const Move& move) {
     squares[move.toRow][move.toCol] = std::move(squares[move.fromRow][move.fromCol]);
     squares[move.fromRow][move.fromCol] = nullptr;
 
-    if (dynamic_cast<Pawn*>(movingPiece.get()) && (move.toRow == 0 || move.toRow == 7)) {
+    if (lower == 'p' && (move.toRow == 0 || move.toRow == 7)) {
         state.promotedFromPiece = movingPiece;
         squares[move.toRow][move.toCol] = createPromotedPiece(movingPiece->getColor(), move.promotion);
     }
@@ -296,28 +297,53 @@ void Board::unmakeMove() {
         squares[state.capturedRow][state.capturedCol] = state.capturedPiece;
     }
 
-    if (auto* king = dynamic_cast<King*>(movedPiece.get())) {
+    const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(movedPiece->getSymbol())));
+    if (lower == 'k') {
+        auto* king = static_cast<King*>(movedPiece.get());
         king->setHasMoved(state.movedPiecePriorHasMoved);
+        setKingSquare(movedPiece->getColor(), state.move.fromRow, state.move.fromCol);
+
         if (state.wasCastle) {
             const int rookFromCol = (state.move.toCol == 6) ? 7 : 0;
             const int rookToCol = (state.move.toCol == 6) ? 5 : 3;
-            auto rookPiece = std::move(squares[state.move.fromRow][rookToCol]);
-            if (auto* rook = dynamic_cast<Rook*>(rookPiece.get())) {
-                rook->setHasMoved(false);
+            auto& rookSlot = squares[state.move.fromRow][rookToCol];
+            if (rookSlot && std::tolower(static_cast<unsigned char>(rookSlot->getSymbol())) == 'r') {
+                static_cast<Rook*>(rookSlot.get())->setHasMoved(false);
             }
-            squares[state.move.fromRow][rookFromCol] = std::move(rookPiece);
-            squares[state.move.fromRow][rookToCol] = nullptr;
+            squares[state.move.fromRow][rookFromCol] = std::move(rookSlot);
+            rookSlot = nullptr;
         }
-    } else if (auto* rook = dynamic_cast<Rook*>(movedPiece.get())) {
-        rook->setHasMoved(state.movedPiecePriorHasMoved);
+    } else if (lower == 'r') {
+        static_cast<Rook*>(movedPiece.get())->setHasMoved(state.movedPiecePriorHasMoved);
     }
+}
+
+bool Board::hasAnyLegalMove(Color color) {
+    for (int r = 0; r < 8; ++r) {
+        for (int c = 0; c < 8; ++c) {
+            const auto& piece = squares[r][c];
+            if (!piece || piece->getColor() != color) {
+                continue;
+            }
+            for (const auto& move : piece->getPseudoLegalMoves(*this, r, c)) {
+                makeMove(move);
+                const bool safe = !isInCheck(color);
+                unmakeMove();
+                if (safe) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 std::vector<Move> Board::getLegalMoves(Color color) {
     std::vector<Move> legalMoves;
+    legalMoves.reserve(40);
     for (int r = 0; r < 8; ++r) {
         for (int c = 0; c < 8; ++c) {
-            const auto piece = squares[r][c];
+            const auto& piece = squares[r][c];
             if (!piece || piece->getColor() != color) {
                 continue;
             }
@@ -337,7 +363,9 @@ std::vector<Move> Board::getLegalMovesFrom(int row, int col) {
     }
 
     const Color color = piece->getColor();
-    for (const auto& move : piece->getPseudoLegalMoves(*this, row, col)) {
+    const auto pseudo = piece->getPseudoLegalMoves(*this, row, col);
+    legalMoves.reserve(pseudo.size());
+    for (const auto& move : pseudo) {
         makeMove(move);
         const bool safe = !isInCheck(color);
         unmakeMove();
@@ -349,21 +377,21 @@ std::vector<Move> Board::getLegalMovesFrom(int row, int col) {
 }
 
 bool Board::isCheckmate(Color color) {
-    return isInCheck(color) && getLegalMoves(color).empty();
+    return isInCheck(color) && !hasAnyLegalMove(color);
 }
 
 bool Board::isStalemate(Color color) {
-    return !isInCheck(color) && getLegalMoves(color).empty();
+    return !isInCheck(color) && !hasAnyLegalMove(color);
 }
 
 bool Board::hasMatingMaterial(Color color) const {
-    const MaterialCount count = countMaterial(*this, color);
+    const MaterialCount count = countMaterial(squares, color);
     return count.pawnsOrMajors > 0 || count.minors >= 2;
 }
 
 bool Board::isInsufficientMaterial() const {
-    const MaterialCount white = countMaterial(*this, Color::White);
-    const MaterialCount black = countMaterial(*this, Color::Black);
+    const MaterialCount white = countMaterial(squares, Color::White);
+    const MaterialCount black = countMaterial(squares, Color::Black);
     return white.pawnsOrMajors == 0 &&
            black.pawnsOrMajors == 0 &&
            (white.minors + black.minors) <= 1;

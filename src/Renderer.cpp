@@ -1,6 +1,8 @@
 #include "Renderer.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdio>
 #include <iostream>
 #include <utility>
 
@@ -322,8 +324,9 @@ void Renderer::drawBoardAndPieces(const Game& game, const Layout& layout) {
     const Board& board = game.getBoard();
     const float sq = layout.squareSize;
     const Color turn = game.getCurrentTurn();
-    const bool inCheck = board.isInCheck(turn);
-    const char checkedKingSym = (turn == Color::White) ? 'K' : 'k';
+    const bool inCheck = game.isCurrentSideInCheck();
+    const int checkedRow = board.getKingRow(turn);
+    const int checkedCol = board.getKingCol(turn);
 
     for (int row = 0; row < 8; ++row) {
         for (int col = 0; col < 8; ++col) {
@@ -338,8 +341,7 @@ void Renderer::drawBoardAndPieces(const Game& game, const Layout& layout) {
             }
             window.draw(tile);
 
-            const auto piece = board.getPiece(row, col);
-            if (inCheck && piece && piece->getSymbol() == checkedKingSym) {
+            if (inCheck && row == checkedRow && col == checkedCol) {
                 sf::RectangleShape checkGlow({sq, sq});
                 checkGlow.setPosition(tile.getPosition());
                 checkGlow.setFillColor(sf::Color(220, 40, 40, 150));
@@ -422,6 +424,8 @@ void Renderer::drawHud(const Game& game, const Layout& layout) {
     title.setPosition({layout.hudX + (layout.hudW - tb.size.x) * 0.5f, 24.f});
     window.draw(title);
 
+    const int materialAdvantage = game.getMaterialAdvantage();
+
     auto drawClockCard = [&](Color side, const char* label, float y) {
         const bool active = (game.getStatus() == GameStatus::Ongoing && game.getCurrentTurn() == side);
         sf::RectangleShape card({layout.hudW - 40.f, 92.f});
@@ -439,6 +443,17 @@ void Renderer::drawHud(const Game& game, const Layout& layout) {
         sideLabel.setFillColor(textColor);
         sideLabel.setPosition({layout.hudX + 34.f, y + 10.f});
         window.draw(sideLabel);
+
+        const int sideLead = (side == Color::White) ? materialAdvantage : -materialAdvantage;
+        if (sideLead > 0) {
+            sf::Text leadText(font);
+            leadText.setString("+" + std::to_string(sideLead));
+            leadText.setCharacterSize(18);
+            leadText.setFillColor(side == Color::White ? sf::Color(35, 125, 65) : sf::Color(110, 220, 140));
+            const auto lb = leadText.getLocalBounds();
+            leadText.setPosition({layout.hudX + layout.hudW - 34.f - lb.size.x - lb.position.x, y + 10.f});
+            window.draw(leadText);
+        }
 
         sf::Text timeText(font);
         timeText.setString(game.getClock().getFormattedTime(side));
@@ -459,6 +474,50 @@ void Renderer::drawHud(const Game& game, const Layout& layout) {
     window.draw(statusText);
 
     drawClockCard(Color::White, "WHITE", 280.f);
+
+    float whiteRatio = 0.5f;
+    std::string evalLabel;
+    if (game.getStatus() == GameStatus::Checkmate) {
+        const bool whiteWon = (game.getWinner() == Color::White);
+        whiteRatio = whiteWon ? 1.f : 0.f;
+        evalLabel = whiteWon ? "Eval: +# (White)" : "Eval: -# (Black)";
+    } else if (game.getStatus() == GameStatus::Stalemate ||
+               game.getStatus() == GameStatus::InsufficientMaterial) {
+        evalLabel = "Eval: 0.0";
+    } else {
+        const double pawns = static_cast<double>(game.getEvalCentipawns()) / 100.0;
+        whiteRatio = static_cast<float>(0.5 + std::clamp(pawns, -10.0, 10.0) / 20.0);
+        if (std::abs(pawns) < 0.05) {
+            evalLabel = "Eval: 0.0";
+        } else {
+            char buf[32];
+            std::snprintf(buf, sizeof(buf), "Eval: %+.1f", pawns);
+            evalLabel = buf;
+        }
+    }
+
+    const float barW = layout.hudW - 40.f;
+    const float barX = layout.hudX + 20.f;
+    const float barY = 408.f;
+
+    sf::Text evalText(font);
+    evalText.setString(evalLabel);
+    evalText.setCharacterSize(18);
+    evalText.setFillColor(sf::Color(225, 228, 234));
+    evalText.setPosition({barX, barY});
+    window.draw(evalText);
+
+    sf::RectangleShape barBg({barW, 14.f});
+    barBg.setPosition({barX, barY + 30.f});
+    barBg.setFillColor(sf::Color(28, 28, 32));
+    barBg.setOutlineColor(sf::Color(95, 100, 110));
+    barBg.setOutlineThickness(1.5f);
+    window.draw(barBg);
+
+    sf::RectangleShape barWhite({barW * whiteRatio, 14.f});
+    barWhite.setPosition({barX, barY + 30.f});
+    barWhite.setFillColor(sf::Color(235, 232, 224));
+    window.draw(barWhite);
 
     const sf::Color undoColor = game.canUndo() ? sf::Color(110, 95, 70) : sf::Color(50, 54, 62);
     const sf::Color undoText = game.canUndo() ? sf::Color::White : sf::Color(130, 134, 142);

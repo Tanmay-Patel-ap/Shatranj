@@ -24,16 +24,23 @@ private:
     std::vector<UndoState> history;
     int enPassantRow;
     int enPassantCol;
+    int whiteKingRow;
+    int whiteKingCol;
+    int blackKingRow;
+    int blackKingCol;
+
+    void setKingSquare(Color color, int row, int col);
+    bool hasAnyLegalMove(Color color);
 
 public:
     Board();
 
-    void clear();
     std::shared_ptr<Piece> getPiece(int row, int col) const;
-    void setPiece(int row, int col, std::shared_ptr<Piece> piece);
 
     int getEnPassantRow() const { return enPassantRow; }
     int getEnPassantCol() const { return enPassantCol; }
+    int getKingRow(Color color) const { return (color == Color::White) ? whiteKingRow : blackKingRow; }
+    int getKingCol(Color color) const { return (color == Color::White) ? whiteKingCol : blackKingCol; }
 
     bool isInside(int row, int col) const;
     bool isEmpty(int row, int col) const;

@@ -1,4 +1,5 @@
 #include "Game.h"
+#include "Bot.h"
 #include <cctype>
 
 Game::Game(int baseMinutes, int incSeconds) {
@@ -24,6 +25,13 @@ void Game::reset() {
     highlightedMoves.clear();
     promotionPending = false;
     pendingPromotionMove = Move();
+    refreshMetrics();
+}
+
+void Game::refreshMetrics() {
+    inCheck = board.isInCheck(currentTurn);
+    evalCentipawns = Bot::evaluateBoard(board);
+    materialAdvantage = Bot::getMaterialAdvantage(board);
 }
 
 void Game::clearSelection() {
@@ -39,6 +47,7 @@ void Game::commitMove(const Move& move) {
     clock.switchTurn(currentTurn);
     const Color prevTurn = currentTurn;
     currentTurn = (currentTurn == Color::White) ? Color::Black : Color::White;
+    refreshMetrics();
 
     if (board.isCheckmate(currentTurn)) {
         status = GameStatus::Checkmate;
@@ -142,6 +151,7 @@ bool Game::undoMove() {
     clearSelection();
     currentTurn = (currentTurn == Color::White) ? Color::Black : Color::White;
     status = GameStatus::Ongoing;
+    refreshMetrics();
     clock.start();
     return true;
 }
@@ -163,7 +173,7 @@ std::string Game::getStatusText() const {
             if (promotionPending) {
                 return "Choose Promotion";
             }
-            if (board.isInCheck(currentTurn)) {
+            if (inCheck) {
                 return (currentTurn == Color::White) ? "White in Check!" : "Black in Check!";
             }
             return (currentTurn == Color::White) ? "White's Turn" : "Black's Turn";

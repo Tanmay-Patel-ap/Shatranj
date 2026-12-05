@@ -19,6 +19,7 @@ add_executable(Shatranj
     src/ChessClock.cpp
     src/Game.cpp
     src/Renderer.cpp
+    src/Bot.cpp
     src/main.cpp
 )
 

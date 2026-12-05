@@ -4,11 +4,12 @@
 void Piece::addStepMoves(const Board& board,
                          int row,
                          int col,
-                         const std::vector<std::pair<int, int>>& offsets,
+                         const GridOffset* offsets,
+                         std::size_t count,
                          std::vector<Move>& moves) const {
-    for (const auto& [dr, dc] : offsets) {
-        const int nr = row + dr;
-        const int nc = col + dc;
+    for (std::size_t i = 0; i < count; ++i) {
+        const int nr = row + offsets[i].dr;
+        const int nc = col + offsets[i].dc;
         if (!board.isInside(nr, nc)) {
             continue;
         }
@@ -22,11 +23,12 @@ void Piece::addStepMoves(const Board& board,
 void Piece::addSlidingMoves(const Board& board,
                             int row,
                             int col,
-                            const std::vector<std::pair<int, int>>& directions,
+                            const GridOffset* directions,
+                            std::size_t count,
                             std::vector<Move>& moves) const {
-    for (const auto& [dr, dc] : directions) {
-        int nr = row + dr;
-        int nc = col + dc;
+    for (std::size_t i = 0; i < count; ++i) {
+        int nr = row + directions[i].dr;
+        int nc = col + directions[i].dc;
 
         while (board.isInside(nr, nc)) {
             const auto target = board.getPiece(nr, nc);
@@ -38,8 +40,8 @@ void Piece::addSlidingMoves(const Board& board,
                 }
                 break;
             }
-            nr += dr;
-            nc += dc;
+            nr += directions[i].dr;
+            nc += directions[i].dc;
         }
     }
 }

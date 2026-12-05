@@ -21,11 +21,8 @@ if not exist "build\Shatranj.exe" (
 set "EXIT_CODE=%errorlevel%"
 
 :done
-if not "%EXIT_CODE%"=="0" goto :check_pause
-if /i "%~1"=="--test" goto :check_pause
-exit /b %EXIT_CODE%
+if "%EXIT_CODE%"=="0" exit /b 0
 
-:check_pause
 echo %cmdcmdline% | find /i "%~nx0"" """ >nul
 if not errorlevel 1 (
     echo.

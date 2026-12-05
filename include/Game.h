@@ -31,8 +31,12 @@ private:
     std::vector<Move> highlightedMoves;
     bool promotionPending;
     Move pendingPromotionMove;
+    bool inCheck;
+    int evalCentipawns;
+    int materialAdvantage;
 
     void clearSelection();
+    void refreshMetrics();
     void commitMove(const Move& move);
 
 public:
@@ -58,5 +62,8 @@ public:
     bool getHasLastMove() const { return board.canUndo(); }
     Move getLastMove() const { return board.getLastMove(); }
     bool isPromotionPending() const { return promotionPending; }
+    bool isCurrentSideInCheck() const { return inCheck; }
+    int getEvalCentipawns() const { return evalCentipawns; }
+    int getMaterialAdvantage() const { return materialAdvantage; }
     std::string getStatusText() const;
 };

@@ -8,6 +8,12 @@ if exist "C:\msys64\ucrt64\bin" (
     set "PATH=C:\msys64\ucrt64\bin;%PATH%"
 )
 
+call "%~dp0build.bat" --check
+if errorlevel 1 (
+    set "EXIT_CODE=1"
+    goto :done
+)
+
 if not exist "build\Shatranj.exe" (
     echo Executable not found. Running build.bat first...
     call "%~dp0build.bat"

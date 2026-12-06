@@ -51,6 +51,7 @@ public:
     void makeMove(const Move& move);
     void unmakeMove();
     bool canUndo() const { return !history.empty(); }
+    int getHistorySize() const { return static_cast<int>(history.size()); }
     Move getLastMove() const;
 
     std::vector<Move> getLegalMoves(Color color);

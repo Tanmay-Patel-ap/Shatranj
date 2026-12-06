@@ -1,0 +1,6 @@
+# Shatranj Toolchain & Runtime Requirements
+cmake>=3.16
+g++>=9.0
+sfml>=3.0
+assets/
+ALGER.TTF

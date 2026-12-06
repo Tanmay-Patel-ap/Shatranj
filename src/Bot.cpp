@@ -1,4 +1,5 @@
 #include "Bot.h"
+#include <algorithm>
 #include <array>
 #include <cctype>
 
@@ -128,4 +129,88 @@ int Bot::evaluateBoard(const Board& board) {
 
 int Bot::getMaterialAdvantage(const Board& board) {
     return scoreBoard(board, false);
+}
+
+int Bot::minimaxAlphaBeta(Board& board, int depth, int alpha, int beta, bool isMaximizing) {
+    if (depth == 0) {
+        return evaluateBoard(board);
+    }
+    if (board.isInsufficientMaterial()) {
+        return 0;
+    }
+
+    const Color currentSide = isMaximizing ? Color::White : Color::Black;
+    const auto legalMoves = board.getLegalMoves(currentSide);
+
+    if (legalMoves.empty()) {
+        if (board.isInCheck(currentSide)) {
+            return isMaximizing ? (-INFINITY_SCORE + (100 - depth))
+                                : (INFINITY_SCORE - (100 - depth));
+        }
+        return 0;
+    }
+
+    if (isMaximizing) {
+        int maxEval = -INFINITY_SCORE;
+        for (const auto& move : legalMoves) {
+            board.makeMove(move);
+            const int eval = minimaxAlphaBeta(board, depth - 1, alpha, beta, false);
+            board.unmakeMove();
+            maxEval = std::max(maxEval, eval);
+            alpha = std::max(alpha, eval);
+            if (beta <= alpha) {
+                break;
+            }
+        }
+        return maxEval;
+    }
+
+    int minEval = INFINITY_SCORE;
+    for (const auto& move : legalMoves) {
+        board.makeMove(move);
+        const int eval = minimaxAlphaBeta(board, depth - 1, alpha, beta, true);
+        board.unmakeMove();
+        minEval = std::min(minEval, eval);
+        beta = std::min(beta, eval);
+        if (beta <= alpha) {
+            break;
+        }
+    }
+    return minEval;
+}
+
+Move Bot::getBestMove(Board& board, Color botColor, int depth) {
+    const int searchDepth = std::max(1, depth);
+    const auto legalMoves = board.getLegalMoves(botColor);
+    if (legalMoves.empty()) {
+        return Move();
+    }
+
+    const bool isMaximizing = (botColor == Color::White);
+    int alpha = -INFINITY_SCORE;
+    int beta = INFINITY_SCORE;
+    int bestEval = isMaximizing ? -INFINITY_SCORE : INFINITY_SCORE;
+    Move bestMove = legalMoves.front();
+
+    for (const auto& move : legalMoves) {
+        board.makeMove(move);
+        const int eval = minimaxAlphaBeta(board, searchDepth - 1, alpha, beta, !isMaximizing);
+        board.unmakeMove();
+
+        if (isMaximizing) {
+            if (eval > bestEval) {
+                bestEval = eval;
+                bestMove = move;
+            }
+            alpha = std::max(alpha, eval);
+        } else {
+            if (eval < bestEval) {
+                bestEval = eval;
+                bestMove = move;
+            }
+            beta = std::min(beta, eval);
+        }
+    }
+
+    return bestMove;
 }

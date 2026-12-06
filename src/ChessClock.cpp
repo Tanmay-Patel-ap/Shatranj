@@ -2,18 +2,19 @@
 #include <cstdio>
 
 ChessClock::ChessClock()
-    : whiteTime(0), blackTime(0), increment(0), running(false) {}
+    : whiteTime(0),
+      blackTime(0),
+      increment(0),
+      whiteInfinite(false),
+      blackInfinite(false),
+      running(false) {}
 
 void ChessClock::init(int whiteMinutes, int blackMinutes, int incSeconds) {
-    initMs(static_cast<long long>(whiteMinutes) * 60 * 1000,
-           static_cast<long long>(blackMinutes) * 60 * 1000,
-           static_cast<long long>(incSeconds) * 1000);
-}
-
-void ChessClock::initMs(long long whiteMs, long long blackMs, long long incMs) {
-    whiteTime = std::chrono::milliseconds(whiteMs > 0 ? whiteMs : 0);
-    blackTime = std::chrono::milliseconds(blackMs > 0 ? blackMs : 0);
-    increment = std::chrono::milliseconds(incMs > 0 ? incMs : 0);
+    whiteInfinite = (whiteMinutes <= 0);
+    blackInfinite = (blackMinutes <= 0);
+    whiteTime = std::chrono::milliseconds(whiteInfinite ? 0 : static_cast<long long>(whiteMinutes) * 60000);
+    blackTime = std::chrono::milliseconds(blackInfinite ? 0 : static_cast<long long>(blackMinutes) * 60000);
+    increment = std::chrono::milliseconds(incSeconds > 0 ? static_cast<long long>(incSeconds) * 1000 : 0);
     running = false;
 }
 
@@ -34,33 +35,41 @@ void ChessClock::update(Color activeTurn) {
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastTick);
     lastTick = now;
 
-    auto& target = (activeTurn == Color::White) ? whiteTime : blackTime;
-    target = (elapsed >= target) ? std::chrono::milliseconds(0) : (target - elapsed);
+    if (activeTurn == Color::White) {
+        if (!whiteInfinite) {
+            whiteTime = (elapsed >= whiteTime) ? std::chrono::milliseconds(0) : (whiteTime - elapsed);
+        }
+    } else if (!blackInfinite) {
+        blackTime = (elapsed >= blackTime) ? std::chrono::milliseconds(0) : (blackTime - elapsed);
+    }
 }
 
 void ChessClock::switchTurn(Color completedTurn) {
     if (completedTurn == Color::White) {
-        whiteTime += increment;
-    } else {
+        if (!whiteInfinite) {
+            whiteTime += increment;
+        }
+    } else if (!blackInfinite) {
         blackTime += increment;
     }
     lastTick = std::chrono::steady_clock::now();
 }
 
 bool ChessClock::isFlagged(Color color) const {
-    return getRemainingMs(color) <= 0;
-}
-
-long long ChessClock::getRemainingMs(Color color) const {
-    return (color == Color::White) ? whiteTime.count() : blackTime.count();
+    if (color == Color::White) {
+        return !whiteInfinite && whiteTime.count() <= 0;
+    }
+    return !blackInfinite && blackTime.count() <= 0;
 }
 
 std::string ChessClock::getFormattedTime(Color color) const {
-    const long long ms = getRemainingMs(color);
+    const bool isInf = (color == Color::White) ? whiteInfinite : blackInfinite;
+    if (isInf) {
+        return "Inf";
+    }
+    const long long ms = (color == Color::White) ? whiteTime.count() : blackTime.count();
     const int totalSec = static_cast<int>(ms / 1000);
-    const int minutes = totalSec / 60;
-    const int seconds = totalSec % 60;
     char buf[16];
-    std::snprintf(buf, sizeof(buf), "%02d:%02d", minutes, seconds);
+    std::snprintf(buf, sizeof(buf), "%02d:%02d", totalSec / 60, totalSec % 60);
     return std::string(buf);
 }

@@ -2,7 +2,7 @@
 #include "Renderer.h"
 
 int main() {
-    Game game(5, 2);
+    Game game;
     Renderer renderer;
 
     while (renderer.isOpen()) {
@@ -11,6 +11,9 @@ int main() {
             game.update();
         }
         renderer.draw(game);
+        if (!renderer.isSetupOpen() && game.isBotTurn()) {
+            game.playBotMove();
+        }
     }
 
     return 0;

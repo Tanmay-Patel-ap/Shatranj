@@ -88,6 +88,19 @@ std::shared_ptr<Piece> createPromotedPiece(Color color, char choice) {
     }
 }
 
+void slideRook(std::array<std::array<std::shared_ptr<Piece>, 8>, 8>& squares,
+               int row,
+               int fromCol,
+               int toCol,
+               bool hasMoved) {
+    auto& rookSlot = squares[row][fromCol];
+    if (rookSlot && std::tolower(static_cast<unsigned char>(rookSlot->getSymbol())) == 'r') {
+        static_cast<Rook*>(rookSlot.get())->setHasMoved(hasMoved);
+    }
+    squares[row][toCol] = std::move(rookSlot);
+    rookSlot = nullptr;
+}
+
 struct MaterialCount {
     int pawnsOrMajors = 0;
     int minors = 0;
@@ -237,12 +250,7 @@ void Board::makeMove(const Move& move) {
             state.wasCastle = true;
             const int rookFromCol = (move.toCol == 6) ? 7 : 0;
             const int rookToCol = (move.toCol == 6) ? 5 : 3;
-            auto& rookPiece = squares[move.fromRow][rookFromCol];
-            if (rookPiece && std::tolower(static_cast<unsigned char>(rookPiece->getSymbol())) == 'r') {
-                static_cast<Rook*>(rookPiece.get())->setHasMoved(true);
-            }
-            squares[move.fromRow][rookToCol] = std::move(rookPiece);
-            rookPiece = nullptr;
+            slideRook(squares, move.fromRow, rookFromCol, rookToCol, true);
         }
     } else if (lower == 'r') {
         auto* rook = static_cast<Rook*>(movingPiece.get());
@@ -306,12 +314,7 @@ void Board::unmakeMove() {
         if (state.wasCastle) {
             const int rookFromCol = (state.move.toCol == 6) ? 7 : 0;
             const int rookToCol = (state.move.toCol == 6) ? 5 : 3;
-            auto& rookSlot = squares[state.move.fromRow][rookToCol];
-            if (rookSlot && std::tolower(static_cast<unsigned char>(rookSlot->getSymbol())) == 'r') {
-                static_cast<Rook*>(rookSlot.get())->setHasMoved(false);
-            }
-            squares[state.move.fromRow][rookFromCol] = std::move(rookSlot);
-            rookSlot = nullptr;
+            slideRook(squares, state.move.fromRow, rookToCol, rookFromCol, false);
         }
     } else if (lower == 'r') {
         static_cast<Rook*>(movedPiece.get())->setHasMoved(state.movedPiecePriorHasMoved);
